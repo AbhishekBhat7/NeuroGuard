@@ -7,6 +7,11 @@
 <uses-permission android:name="android.permission.BLUETOOTH" />
 <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+<!-- Send emergency SMS to the caretaker from this phone's SIM -->
+<uses-permission android:name="android.permission.SEND_SMS" />
+<uses-feature android:name="android.hardware.telephony" android:required="false" />
 
 <!-- Request new Bluetooth permissions on Android 12+ -->
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
@@ -52,6 +57,14 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO"/>
+            <data android:scheme="sms"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

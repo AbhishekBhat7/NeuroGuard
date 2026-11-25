@@ -5,12 +5,14 @@ import '../theme/app_colors.dart';
 import '../services/ble_service.dart';
 import '../services/database_service.dart';
 import '../services/alert_service.dart';
+import '../services/sms_service.dart';
 import '../models/eeg_data_packet.dart';
 import '../models/button_event_packet.dart';
 import '../models/user_profile.dart';
 import '../widgets/unified_chart.dart';
 import '../widgets/channel_toggle_buttons.dart';
 import '../widgets/profile_tab.dart';
+import '../widgets/history_tab.dart';
 import 'eeg_chart_screen.dart';
 import 'scan_screen.dart';
 
@@ -35,10 +37,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     final bleService = context.read<BleService>();
 
     _loadInitialProfile();
+
+    // Ask for SMS permission now, not in the middle of an emergency.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      SmsService.ensurePermission();
+    });
 
     _eegSub = bleService.eegDataStream.listen((_) {
       _needsRefresh = true;
@@ -95,111 +102,92 @@ class _DashboardScreenState extends State<DashboardScreen>
     UserProfile profile,
     String disease,
   ) {
-    bool isSending = true;
-    AlertResult? alertResult;
+    // Start sending once, before the dialog is built, so dialog rebuilds can
+    // never trigger a duplicate email or SMS. History is saved by the service
+    // even if the dialog is dismissed early.
+    final Future<EmergencyAlertResult> alertFuture =
+        AlertService.sendEmergencyAlert(profile: profile, disease: disease);
 
     showDialog(
       context: context,
       barrierDismissible: true,
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            if (isSending && alertResult == null) {
-              AlertService.sendAbnormalityAlert(
-                profile: profile,
-                buttonId: event.buttonId,
-              ).then((result) {
-                if (dialogContext.mounted) {
-                  setDialogState(() {
-                    isSending = false;
-                    alertResult = result;
-                  });
-                }
-              });
-            }
-
-            return AlertDialog(
-              backgroundColor: AppColors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
-                side: const BorderSide(color: AppColors.error, width: 2),
-              ),
-              contentPadding: const EdgeInsets.all(20),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 70,
-                    height: 70,
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.warning_amber_rounded,
-                        size: 44,
-                        color: AppColors.error,
-                      ),
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: const BorderSide(color: AppColors.error, width: 2),
+          ),
+          contentPadding: const EdgeInsets.all(20),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 70,
+                  height: 70,
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 44,
+                      color: AppColors.error,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Abnormality Detected!',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textNavy,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Abnormality Detected!',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textNavy,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.error, width: 1.2),
+                  ),
+                  child: Text(
+                    disease.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.error,
+                      letterSpacing: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.error, width: 1.2),
-                    ),
-                    child: Text(
-                      disease.toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.error,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // Text(
-                  //   'Triggered by ${event.buttonName} (${event.gpioPin})',
-                  //   style: const TextStyle(
-                  //     fontSize: 13,
-                  //     color: AppColors.textSecondary,
-                  //   ),
-                  // ),
-                  const Divider(color: AppColors.borderLight, height: 24),
-                  _infoTextRow('Patient', profile.patientName),
-                  const SizedBox(height: 4),
-                  _infoTextRow('Location', profile.patientLocation),
-                  const SizedBox(height: 4),
-                  _infoTextRow('Caretaker', profile.caretakerEmail),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isSending
-                          ? AppColors.primaryBlue.withValues(alpha: 0.08)
-                          : (alertResult?.success ?? false)
-                              ? AppColors.success.withValues(alpha: 0.1)
-                              : AppColors.error.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (isSending) ...[
-                          const SizedBox(
+                ),
+                const Divider(color: AppColors.borderLight, height: 24),
+                _infoTextRow('Patient', profile.patientName),
+                const SizedBox(height: 4),
+                _infoTextRow('Age / Sex',
+                    '${profile.patientAge}, ${profile.patientGender}'),
+                const SizedBox(height: 4),
+                _infoTextRow('Phone', profile.patientPhone),
+                const SizedBox(height: 4),
+                _infoTextRow('Location', profile.patientLocation),
+                const SizedBox(height: 4),
+                _infoTextRow('Email', profile.caretakerEmail),
+                const SizedBox(height: 4),
+                _infoTextRow('SMS', profile.caretakerPhone),
+                const SizedBox(height: 16),
+                FutureBuilder<EmergencyAlertResult>(
+                  future: alertFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return _statusBox(
+                        color: AppColors.primaryBlue,
+                        children: const [
+                          SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(
@@ -207,10 +195,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                               color: AppColors.primaryBlue,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          const Flexible(
+                          SizedBox(width: 10),
+                          Flexible(
                             child: Text(
-                              'Sending alert to caretaker API...',
+                              'Getting GPS location and sending email + SMS...',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -218,57 +206,79 @@ class _DashboardScreenState extends State<DashboardScreen>
                               ),
                             ),
                           ),
-                        ] else if (alertResult?.success ?? false) ...[
-                          const Icon(Icons.check_circle, color: AppColors.success, size: 18),
-                          const SizedBox(width: 8),
-                          const Flexible(
-                            child: Text(
-                              'Caretaker notified successfully!',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.success,
-                              ),
-                            ),
-                          ),
-                        ] else ...[
-                          const Icon(Icons.error_outline, color: AppColors.error, size: 18),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              alertResult?.message ?? 'Failed to send alert',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.error,
-                              ),
-                            ),
-                          ),
                         ],
+                      );
+                    }
+                    final result = snapshot.data;
+                    if (result == null) {
+                      return _statusLine(false, 'Alert failed: ${snapshot.error}');
+                    }
+                    return Column(
+                      children: [
+                        _statusLine(result.email.success, result.email.message),
+                        const SizedBox(height: 8),
+                        _statusLine(result.sms.success, result.sms.message),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryBlue,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryBlue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Text('Dismiss'),
                     ),
+                    child: const Text('Dismiss'),
                   ),
-                ],
-              ),
-            );
-          },
+                ),
+              ],
+            ),
+          ),
         );
       },
+    );
+  }
+
+  Widget _statusBox({required Color color, required List<Widget> children}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _statusLine(bool ok, String text) {
+    final color = ok ? AppColors.success : AppColors.error;
+    return _statusBox(
+      color: color,
+      children: [
+        Icon(ok ? Icons.check_circle : Icons.error_outline,
+            color: color, size: 18),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -336,6 +346,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               tabs: const [
                 Tab(icon: Icon(Icons.show_chart), text: 'EEG Live Graph'),
                 Tab(icon: Icon(Icons.person_outline), text: 'Profile'),
+                Tab(icon: Icon(Icons.history), text: 'History'),
               ],
             ),
           ),
@@ -350,6 +361,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   });
                 },
               ),
+              const HistoryTab(),
             ],
           ),
         );

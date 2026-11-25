@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/user_profile.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/database_service.dart';
+import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 
 class ProfileTab extends StatefulWidget {
@@ -28,6 +30,12 @@ class _ProfileTabState extends State<ProfileTab> {
   final _caretakerPhoneController = TextEditingController();
   String _caretakerGender = 'Female';
 
+  // GPS coordinates for the patient location (filled by the location button)
+  double? _latitude;
+  double? _longitude;
+  double? _accuracyMeters;
+  bool _isLocating = false;
+
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -47,6 +55,8 @@ class _ProfileTabState extends State<ProfileTab> {
       _patientNameController.text = profile.patientName;
       _patientAgeController.text = profile.patientAge;
       _patientLocationController.text = profile.patientLocation;
+      _latitude = profile.latitude;
+      _longitude = profile.longitude;
       _patientPhoneController.text = profile.patientPhone;
       _patientGender = _genderOptions.contains(profile.patientGender)
           ? profile.patientGender
@@ -85,6 +95,8 @@ class _ProfileTabState extends State<ProfileTab> {
       caretakerName: _caretakerNameController.text.trim(),
       caretakerPhone: _caretakerPhoneController.text.trim(),
       caretakerGender: _caretakerGender,
+      latitude: _latitude,
+      longitude: _longitude,
     );
 
     await DatabaseService.instance.saveProfile(updatedProfile);
@@ -110,6 +122,112 @@ class _ProfileTabState extends State<ProfileTab> {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
+    );
+  }
+
+  /// Fetches an accurate GPS fix, fills the address and stores lat/long.
+  Future<void> _fetchCurrentLocation() async {
+    setState(() => _isLocating = true);
+    try {
+      final fix = await LocationService.getCurrentLocation();
+      if (!mounted) return;
+      setState(() {
+        _latitude = fix.latitude;
+        _longitude = fix.longitude;
+        _accuracyMeters = fix.accuracyMeters;
+        _patientLocationController.text = fix.address ?? fix.coordinatesText;
+      });
+      _showSnack(
+        'Location captured (±${fix.accuracyMeters.toStringAsFixed(0)} m). '
+        'Tap Save Profile to keep it.',
+        AppColors.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString(), AppColors.error);
+    } finally {
+      if (mounted) setState(() => _isLocating = false);
+    }
+  }
+
+  void _showSnack(String text, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: color,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  Widget _buildLocationField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildTextField(
+          controller: _patientLocationController,
+          label: 'Location',
+          hint: 'Tap the GPS icon to detect',
+          icon: Icons.location_on_outlined,
+          maxLines: 3,
+          suffix: _isLocating
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                )
+              : IconButton(
+                  tooltip: 'Use current location',
+                  icon: const Icon(Icons.my_location,
+                      color: AppColors.primaryBlue),
+                  onPressed: _fetchCurrentLocation,
+                ),
+          validator: (val) =>
+              (val == null || val.trim().isEmpty) ? 'Please enter location' : null,
+        ),
+        // if (_latitude != null && _longitude != null)
+        //   Padding(
+        //     padding: const EdgeInsets.only(top: 6, left: 4),
+        //     child: Row(
+        //       children: [
+        //         const Icon(Icons.gps_fixed, size: 14, color: AppColors.success),
+        //         const SizedBox(width: 6),
+        //         Expanded(
+        //           child: Text(
+        //             'Lat ${_latitude!.toStringAsFixed(6)}, '
+        //             'Lng ${_longitude!.toStringAsFixed(6)}'
+        //             '${_accuracyMeters != null ? '  (±${_accuracyMeters!.toStringAsFixed(0)} m)' : ''}',
+        //             style: const TextStyle(
+        //               fontSize: 12,
+        //               color: AppColors.textSecondary,
+        //               fontWeight: FontWeight.w600,
+        //             ),
+        //           ),
+        //         ),
+        //         TextButton.icon(
+        //           style: TextButton.styleFrom(
+        //             padding: const EdgeInsets.symmetric(horizontal: 6),
+        //             visualDensity: VisualDensity.compact,
+        //           ),
+        //           onPressed: () => launchUrl(
+        //             Uri.parse(
+        //                 LocationService.googleMapsUrl(_latitude!, _longitude!)),
+        //             mode: LaunchMode.externalApplication,
+        //           ),
+        //           icon: const Icon(Icons.map_outlined, size: 16),
+        //           label: const Text('Map', style: TextStyle(fontSize: 12)),
+        //         ),
+        //       ],
+        //     ),
+        //   ),
+      ],
     );
   }
 
@@ -254,14 +372,7 @@ class _ProfileTabState extends State<ProfileTab> {
               ],
             ),
             const SizedBox(height: 14),
-            _buildTextField(
-              controller: _patientLocationController,
-              label: 'Location',
-              hint: 'e.g. #24, Room 1, Manipal',
-              icon: Icons.location_on_outlined,
-              validator: (val) =>
-                  (val == null || val.trim().isEmpty) ? 'Please enter location' : null,
-            ),
+            _buildLocationField(),
             const SizedBox(height: 14),
             _buildTextField(
               controller: _patientPhoneController,
@@ -379,10 +490,14 @@ class _ProfileTabState extends State<ProfileTab> {
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
+    Widget? suffix,
+    int maxLines = 1,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      minLines: 1,
+      maxLines: maxLines,
       validator: validator,
       style: const TextStyle(
         fontSize: 15,
@@ -395,6 +510,7 @@ class _ProfileTabState extends State<ProfileTab> {
         hintStyle: const TextStyle(color: AppColors.inactive, fontSize: 13),
         labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
         prefixIcon: Icon(icon, color: AppColors.primaryBlue, size: 20),
+        suffixIcon: suffix,
         filled: true,
         fillColor: AppColors.background,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

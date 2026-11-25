@@ -42,3 +42,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // ContextCompat.registerReceiver used by the native SMS sender.
+    implementation("androidx.core:core-ktx:1.13.1")
+}

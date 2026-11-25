@@ -10,6 +10,11 @@ class UserProfile {
   final String caretakerPhone;
   final String caretakerGender;
 
+  /// GPS coordinates captured with the location button on the profile form.
+  /// Null when the location was typed manually and never fetched.
+  final double? latitude;
+  final double? longitude;
+
   const UserProfile({
     this.id = 1,
     required this.patientName,
@@ -21,7 +26,11 @@ class UserProfile {
     required this.caretakerName,
     required this.caretakerPhone,
     required this.caretakerGender,
+    this.latitude,
+    this.longitude,
   });
+
+  bool get hasCoordinates => latitude != null && longitude != null;
 
   factory UserProfile.defaultProfile() {
     return const UserProfile(
@@ -50,6 +59,8 @@ class UserProfile {
       'caretakerName': caretakerName,
       'caretakerPhone': caretakerPhone,
       'caretakerGender': caretakerGender,
+      'latitude': latitude,
+      'longitude': longitude,
     };
   }
 
@@ -65,6 +76,8 @@ class UserProfile {
       caretakerName: map['caretakerName'] as String? ?? 'Caretaker',
       caretakerPhone: map['caretakerPhone'] as String? ?? '9123456780',
       caretakerGender: map['caretakerGender'] as String? ?? 'Female',
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
     );
   }
 
@@ -79,6 +92,8 @@ class UserProfile {
     String? caretakerName,
     String? caretakerPhone,
     String? caretakerGender,
+    double? latitude,
+    double? longitude,
   }) {
     return UserProfile(
       id: id ?? this.id,
@@ -91,6 +106,8 @@ class UserProfile {
       caretakerName: caretakerName ?? this.caretakerName,
       caretakerPhone: caretakerPhone ?? this.caretakerPhone,
       caretakerGender: caretakerGender ?? this.caretakerGender,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
     );
   }
 }

@@ -3,6 +3,13 @@
 <plist version="1.0">
 <dict>
 	<!-- Add to ios/Runner/Info.plist inside the <dict> tag -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>NeuroGuard uses your location to share it with your caretaker on Google Maps when a seizure alert is sent.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>sms</string>
+		<string>https</string>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>NeuroGuard needs Bluetooth to connect to your EEG device</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
